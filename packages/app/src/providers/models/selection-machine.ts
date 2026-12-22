@@ -240,12 +240,18 @@ export function selectChosenModel(
   local: Selection | undefined,
   durable: DurableSelection | undefined,
   agent: string | undefined,
+  valid?: (model: ModelRef) => boolean,
 ): ModelRef | undefined {
-  if (local?.choice) return { providerID: local.choice.providerID, modelID: local.choice.modelID }
+  if (local?.choice) {
+    const model = { providerID: local.choice.providerID, modelID: local.choice.modelID }
+    if (!valid || valid(model)) return model
+  }
 
   // The Session's model belongs to the agent it was committed with.
-  if (durable?.model && (!durable.agent || durable.agent === agent))
-    return { providerID: durable.model.providerID, modelID: durable.model.id }
+  if (durable?.model && (!durable.agent || durable.agent === agent)) {
+    const model = { providerID: durable.model.providerID, modelID: durable.model.id }
+    if (!valid || valid(model)) return model
+  }
 }
 
 /** The variant the selection asks for, when its model is still available. */

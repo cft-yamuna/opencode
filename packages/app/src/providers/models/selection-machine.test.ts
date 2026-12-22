@@ -3,6 +3,7 @@ import {
   COMMIT_ACK_TIMEOUT_MS,
   createModelSelectionState,
   editSelection,
+  selectChosenModel,
   selectPreview,
   selectSession,
   selectVariant,
@@ -53,6 +54,14 @@ function replay(state: ModelSelectionState, events: ModelSelectionEvent[]): Mode
 const ready = () => createModelSelectionState({ status: "ready", sessions: {} })
 
 describe("model selection machine", () => {
+  test("a catalog migration releases retired stored choices and retains an available session model", () => {
+    const local = { agent: "build", choice: choice("retired"), choices: {} }
+    const valid = (model: { modelID: string }) => model.modelID === "available"
+    expect(selectChosenModel(local, durable("retired"), "build")).toEqual({ providerID: "provider", modelID: "retired" })
+    expect(selectChosenModel(local, durable("retired"), "build", valid)).toBeUndefined()
+    expect(selectChosenModel(local, durable("available"), "build", valid)).toEqual({ providerID: "provider", modelID: "available" })
+    expect(selectChosenModel(undefined, durable("retired"), "build", valid)).toBeUndefined()
+  })
   test("a promoted Session is written to its workspace at once, with no visit, and deletion removes it", () => {
     const promoted = replay(ready(), [
       {

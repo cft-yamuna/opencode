@@ -9,13 +9,14 @@ export function migrateCraftech360Models(text: string) {
   const errors: ParseError[] = []
   const config = record(parse(text, errors, { allowTrailingComma: true }))
   if (errors.length) return text
-  const retired = new Set(["sinorouter"])
+  // Earlier setup scripts also registered the company provider under "middleware".
+  const retired = new Set(["sinorouter", "middleware"])
   const removals: string[][] = []
   for (const section of ["provider", "providers"]) {
     for (const [id, value] of Object.entries(record(config[section]))) {
       const provider = record(value)
       const baseURL = record(provider.settings).baseURL ?? record(provider.options).baseURL
-      const company = /craftech360|sinorouter/i.test(id + " " + String(provider.name ?? "")) ||
+      const company = retired.has(id) || /craftech360|sinorouter/i.test(id + " " + String(provider.name ?? "")) ||
         (typeof baseURL === "string" && /^(https?:\/\/)(ai\.craftech360\.com|token-tracker-k37ff\.ondigitalocean\.app|api\.sinorouter\.ai)(\/|$)/i.test(baseURL))
       if (!company) continue
       retired.add(id)

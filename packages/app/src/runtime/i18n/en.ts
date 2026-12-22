@@ -186,6 +186,7 @@ export const dict = {
   "craftech360.signIn.title": "Sign in to Craftech360 AI",
   "craftech360.signIn.description": "Use your craftech360.com Google account to connect OpenCode.",
   "craftech360.signIn.button": "Sign in with Google",
+  "craftech360.signIn.unavailable": "Craftech360 sign-in is temporarily unavailable. Try again.",
 
   "provider.connect.breadcrumb.root": "Connect",
   "provider.connect.breadcrumb.label": "Connect steps",

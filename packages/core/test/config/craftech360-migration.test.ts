@@ -41,3 +41,8 @@ test("restores native OpenCode models for an already-migrated company allowlist"
   expect(parse(migrated)).toEqual({ enabled_providers: ["craftech360", "opencode"] })
   expect(migrateCraftech360Models(migrated)).toBe(migrated)
 })
+
+test("removes legacy middleware selections even when their provider definition lives in another file", () => {
+  const source = '{"model":"middleware/retired-model","enabled_providers":["middleware"]}'
+  expect(parse(migrateCraftech360Models(source))).toEqual({ enabled_providers: ["craftech360", "opencode"] })
+})

@@ -1,4 +1,5 @@
 interface ImportMetaEnv {
+  readonly OPENCODE_CRAFTECH360_BUILD?: boolean
   readonly VITE_OPENCODE_SERVER_MODE?: "none" | "origin"
   readonly VITE_OPENCODE_SERVER_HOST: string
   readonly VITE_OPENCODE_SERVER_PORT: string

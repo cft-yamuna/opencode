@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 env:
-  OPENCODE_VERSION: "2.3.3"
+  OPENCODE_VERSION: "2.3.4"
 
 jobs:
   release:

@@ -460,13 +460,13 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       },
     }
 
-    // The chosen model, kept even when the catalog no longer offers it.
+    // Company upgrades replace retired model choices once the new catalog is available.
     const key = createMemo<ModelKey | undefined>(() => {
       if (!configuredModel.ready()) return
 
-      // Catalog availability must not replace a user's choice with a default on the next submission.
+      const replacement = import.meta.env.OPENCODE_CRAFTECH360_BUILD && providers.ready() && fallback()
       return (
-        selectChosenModel(scope(), durable(), agent.current()?.name) ??
+        selectChosenModel(scope(), durable(), agent.current()?.name, replacement ? validModel : undefined) ??
         firstModel(() => agent.current()?.model, fallback)
       )
     })
