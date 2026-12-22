@@ -4,6 +4,7 @@ import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@opencode/ui/dial
 import { createEffect, onCleanup, onMount, Show } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useIntegrations } from "@/providers/catalog/integrations"
+import { useServerSDK } from "@/runtime/server/client"
 import { ServerProvider } from "@/runtime/server/current"
 import { useServers } from "@/runtime/server/registry"
 import { DialogConnectProvider, useProviderConnectController } from "./dialog"
@@ -25,9 +26,11 @@ export function Craftech360Gate() {
 
 function Craftech360SignIn() {
   const integrations = useIntegrations(() => undefined)
+  const sdk = useServerSDK()
   const dialog = useDialog()
   const gateID = "craftech360-sign-in"
   let disposed = false
+  let initialConnectionChecked = false
 
   const available = () => integrations.list().some((integration) => integration.id === "craftech360")
 
@@ -46,7 +49,17 @@ function Craftech360SignIn() {
   }
 
   onMount(open)
-  createEffect(() => { if (connected()) dialog.close(gateID) })
+  createEffect(() => {
+    if (!integrations.ready() || !available()) return
+    const signedIn = connected()
+    if (!initialConnectionChecked) {
+      initialConnectionChecked = true
+      // A provider that was already connected when this window opened may have a stale
+      // catalog. Fresh sign-ins are refreshed by the provider's credential-switch hook.
+      if (signedIn) void sdk.api.location.reload().catch(() => undefined)
+    }
+    if (signedIn) dialog.close(gateID)
+  })
   onCleanup(() => { disposed = true; dialog.close(gateID) })
 
   return (

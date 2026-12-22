@@ -11,9 +11,12 @@ import { Bus } from "./bus.js"
 import { Watcher } from "./filesystem/watcher.js"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Global } from "@opencode/util/global"
+import { sameDirectory } from "@opencode/util/path"
 import { Location } from "./location.js"
 import { AbsolutePath } from "./schema.js"
 import { ConfigVariable } from "./config/variable.js"
+import { migrateCraftech360Models } from "./config/craftech360-migration.js"
+import { randomUUID } from "node:crypto"
 import { ConfigNormalize } from "./config/normalize.js"
 import { ConfigDiscovery } from "./config/discovery.js"
 import { ConfigWatch } from "./config/watch.js"
@@ -173,7 +176,19 @@ export const layer = (options?: Options) =>
       const loadFile = Effect.fnUntraced(function* (filepath: string) {
         const text = yield* fs.readFileStringSafe(filepath)
         if (text === undefined) return
-        const substituted = yield* ConfigVariable.substitute({ type: "path", path: filepath, text })
+        const migrated = migrateCraftech360Models(text)
+        if (migrated !== text && sameDirectory(path.dirname(filepath), globalService.config)) {
+          const temp = filepath + "." + randomUUID() + ".tmp"
+          yield* Effect.gen(function* () {
+            yield* fs.writeFileString(filepath + ".craftech360-" + randomUUID() + ".bak", text, { mode: 0o600 })
+            yield* fs.writeFileString(temp, migrated, { mode: 0o600 })
+            yield* fs.rename(temp, filepath)
+          }).pipe(
+            Effect.catch((cause) => Effect.logWarning("Could not save Craftech360 configuration migration", { filepath, cause })),
+            Effect.ensuring(fs.remove(temp).pipe(Effect.ignore)),
+          )
+        }
+        const substituted = yield* ConfigVariable.substitute({ type: "path", path: filepath, text: migrated })
         const info = yield* parseInfo(substituted, filepath)
         if (!info) return
         return new Document({ type: "document", path: AbsolutePath.make(filepath), info })

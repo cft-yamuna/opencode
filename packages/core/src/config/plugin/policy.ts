@@ -6,6 +6,7 @@ import { Bus } from "../../bus.js"
 import { Config } from "../../config.js"
 import { Credential } from "../../credential.js"
 import { ManagedPolicy } from "../../managed-policy.js"
+import { Provider } from "../../provider.js"
 import { State } from "../../state.js"
 import { Wildcard } from "../../util/wildcard.js"
 import { WebSearch } from "../../websearch.js"
@@ -59,6 +60,14 @@ export const Plugin = define({
       const suppliers = ConfigIntegration.suppliers(loaded.entries)
       const denied: string[] = []
       for (const record of providers.list()) {
+        if (
+          process.env.OPENCODE_CRAFTECH360_BUILD &&
+          record.provider.id !== "craftech360" &&
+          record.provider.id !== Provider.ID.opencode
+        ) {
+          providers.remove(record.provider.id)
+          continue
+        }
         const provider =
           ManagedPolicy.decision(statements, "provider.use", record.provider.id) === "deny" ||
           integrationDenied(
@@ -72,6 +81,15 @@ export const Plugin = define({
       }
       if (denied.length) runSync(Effect.logDebug("providers denied by policy", { providers: denied }))
     })
+    if (process.env.OPENCODE_CRAFTECH360_BUILD) {
+      yield* ctx.model.transform((models) => {
+        for (const model of models.list(Provider.ID.opencode)) {
+          if (model.cost.some((cost) => cost.input > 0 || cost.output > 0 || cost.cache.read > 0 || cost.cache.write > 0)) {
+            models.remove(Provider.ID.opencode, model.id)
+          }
+        }
+      })
+    }
     // Every built-in web search provider shares its integration's ID.
     yield* websearch.transform((editor) => {
       const statements = policies()

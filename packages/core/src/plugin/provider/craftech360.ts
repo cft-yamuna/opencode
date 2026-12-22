@@ -6,6 +6,10 @@ import { IntegrationConnection } from "../../integration/connection.js"
 import { Model } from "../../model.js"
 import { Provider } from "../../provider.js"
 import { ProviderRefresh } from "./refresh.js"
+import { Global } from "@opencode/util/global"
+import { FSUtil } from "@opencode/util/fs-util"
+import path from "node:path"
+import { createHash, randomUUID } from "node:crypto"
 
 const origin = "https://ai.craftech360.com"
 const integrationID = Integration.ID.make("craftech360")
@@ -22,7 +26,20 @@ const Token = Schema.Union([
   Schema.Struct({ access_token: Schema.String }),
   Schema.Struct({ error: Schema.String }),
 ])
-const Models = Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) })
+const DiscoveredModel = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  context_length: Schema.optional(Schema.Number),
+  top_provider: Schema.optional(Schema.Struct({ max_completion_tokens: Schema.optional(Schema.NullOr(Schema.Number)) })),
+  architecture: Schema.Struct({ input_modalities: Schema.Array(Schema.String) }),
+  supported_parameters: Schema.Array(Schema.String),
+})
+type DiscoveredModel = typeof DiscoveredModel.Type
+const Models = Schema.Struct({
+  source: Schema.Literal("openrouter"),
+  stale: Schema.Boolean,
+  data: Schema.Array(DiscoveredModel),
+})
 
 class InvalidKeyError extends Error {}
 
@@ -42,7 +59,9 @@ function post(path: string, body: object) {
 export const Craftech360Plugin = define({
   id: "opencode.provider.craftech360",
   effect: Effect.fn(function* (ctx) {
-    const active = { connection: yield* ctx.integration.connection.active(integrationID), key: "", models: [] as string[] }
+    const global = yield* Global.Service
+    const fs = yield* FSUtil.Service
+    const active = { connection: yield* ctx.integration.connection.active(integrationID), key: "", stale: false, models: [] as readonly DiscoveredModel[] }
 
     yield* ctx.integration.transform((editor) => {
       editor.update(integrationID, (integration) => (integration.name = "Craftech360 AI"))
@@ -79,6 +98,10 @@ export const Craftech360Plugin = define({
       const connection = yield* ctx.integration.connection.active(integrationID)
       const credential = connection && (yield* ctx.integration.connection.resolve(connection))
       const key = credential?.type === "oauth" ? credential.access : ""
+      const cache = path.join(global.cache, `craftech360-openrouter-${createHash("sha256").update(key).digest("hex")}.json`)
+      const cached = key
+        ? yield* fs.readJson(cache).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Models)), Effect.orElseSucceed(() => undefined))
+        : undefined
       const discovery = key
         ? yield* Effect.tryPromise({
             try: async () => {
@@ -86,29 +109,42 @@ export const Craftech360Plugin = define({
                 headers: { Authorization: `Bearer ${key}` },
                 signal: AbortSignal.timeout(10_000),
               })
-              if (response.status === 401) throw new InvalidKeyError("Craftech360 key is no longer valid")
+              if (response.status === 401 || response.status === 403) {
+                const body: unknown = await response.json().catch(() => undefined)
+                const authError = Schema.decodeUnknownOption(
+                  Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }),
+                )(body)
+                if (authError._tag === "Some" && /^(Invalid or missing API key\.|Account disabled\.)/.test(authError.value.error.message))
+                  throw new InvalidKeyError("Craftech360 key is no longer valid")
+              }
               if (!response.ok) throw new Error(`Craftech360 models failed (HTTP ${response.status})`)
               return response.json() as Promise<unknown>
             },
             catch: (cause) => cause,
           }).pipe(
             Effect.flatMap(Schema.decodeUnknownEffect(Models)),
-            Effect.map((result) => ({
-              state: "ok" as const,
-              models: [...new Set(result.data.map((model) => model.id))].filter(
-                (id) =>
-                  /^[a-zA-Z0-9._/:-]+$/.test(id) &&
-                  !/(?:^|[/._-])(?:seedance|kling|happyhorse|minimax[/_-]h3)(?=$|[/._-])/i.test(id),
-              ),
-            })),
+            Effect.flatMap((result) =>
+              Effect.gen(function* () {
+                if (result.stale) return { state: "retry" as const, models: cached?.data ?? result.data }
+                const temporary = `${cache}.${randomUUID()}.tmp`
+                yield* fs.writeJson(temporary, result).pipe(
+                  Effect.andThen(fs.rename(temporary, cache)),
+                  Effect.ensuring(fs.remove(temporary).pipe(Effect.ignore)),
+                  Effect.ignore,
+                )
+                return { state: "ok" as const, models: result.data }
+              }),
+            ),
             Effect.catch((cause) =>
               Effect.succeed({
                 state: cause instanceof InvalidKeyError ? ("unauthorized" as const) : ("retry" as const),
-                models: key === active.key ? active.models : [],
+                models: key === active.key && active.models.length ? active.models : cached?.data ?? [],
               }),
             ),
           )
         : { state: "ok" as const, models: [] }
+      if (discovery.state === "retry")
+        yield* Effect.logWarning("Could not verify the OpenRouter free-model list. Reload configuration to retry.")
       if (connection && discovery.state !== "retry")
         yield* ctx.integration.connection.status({
           integrationID,
@@ -122,11 +158,13 @@ export const Craftech360Plugin = define({
       const availableKey = discovery.state === "unauthorized" ? "" : key
       if (
         availableKey === active.key &&
+        active.stale === (discovery.state === "retry") &&
         IntegrationConnection.key(connection) === IntegrationConnection.key(active.connection) &&
         JSON.stringify(models) === JSON.stringify(active.models)
       ) return
       active.connection = connection
       active.key = availableKey
+      active.stale = discovery.state === "retry"
       active.models = models
       yield* ctx.provider.reload()
     })
@@ -137,12 +175,24 @@ export const Craftech360Plugin = define({
         info: {
           id: providerID,
           integrationID,
-          name: "Craftech360 AI",
+          name: active.stale ? "Craftech360 AI (model verification failed — reload to retry)" : "Craftech360 AI (OpenRouter Free)",
           activation: "auto",
           package: "@opencode/ai/providers/openai-compatible",
           settings: { baseURL: `${origin}/v1`, apiKey: active.key },
         },
-        models: active.models.map((id) => Model.Info.default(providerID, Model.ID.make(id))),
+        models: active.models.map((model) => {
+          const base = Model.Info.default(providerID, Model.ID.make(model.id))
+          const tools = model.supported_parameters.includes("tools")
+          return {
+            ...base,
+            name: tools ? model.name : `${model.name} (chat only)`,
+            capabilities: { tools, input: model.architecture.input_modalities, output: ["text"] },
+            limit: {
+              context: model.context_length || base.limit.context,
+              output: model.top_provider?.max_completion_tokens || Math.min(base.limit.output, model.context_length || base.limit.context),
+            },
+          }
+        }),
         sourceConnection: active.connection,
       })
     })
@@ -151,6 +201,5 @@ export const Craftech360Plugin = define({
     )
     yield* checked
     yield* ProviderRefresh.onSwitch(integrationID, checked)
-    yield* Effect.sleep("1 minute").pipe(Effect.andThen(checked), Effect.forever, Effect.forkScoped)
   }),
 })
