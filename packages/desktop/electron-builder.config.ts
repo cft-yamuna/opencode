@@ -212,6 +212,9 @@ export function getConfig() {
   const channel = resolveChannel()
   const appId = APP_IDS[channel]
   const base = getBase(appId)
+  const companyFeed = process.env.OPENCODE_CRAFTECH360_BUILD === "1"
+    ? "https://github.com/cft-yamuna/opencode/releases/download/craftech360-v1/"
+    : undefined
 
   switch (channel) {
     case "dev": {
@@ -221,7 +224,7 @@ export function getConfig() {
         productName: "OpenCode Dev",
         publish: {
           provider: "generic",
-          url: "https://opencode.ai/update/api/dev/desktop/opencode/",
+          url: companyFeed ?? "https://opencode.ai/update/api/dev/desktop/opencode/",
           channel: "latest",
         },
         deb: { fpm: [...previewCompressionFpm("deb"), metainfoFpm(appId)] },
@@ -240,7 +243,7 @@ export function getConfig() {
         protocols: { name: "OpenCode Beta", schemes: ["opencode"] },
         publish: {
           provider: "generic",
-          url: "https://opencode.ai/update/api/beta/desktop/opencode/",
+          url: companyFeed ?? "https://opencode.ai/update/api/beta/desktop/opencode/",
           channel: "latest",
         },
         deb: { fpm: [...previewCompressionFpm("deb"), metainfoFpm(appId)] },
@@ -264,7 +267,7 @@ export function getConfig() {
         dmg: { icon: "resources/icons/icon.icns" },
         publish: {
           provider: "generic",
-          url: "https://opencode.ai/update/api/latest/desktop/opencode/",
+          url: companyFeed ?? "https://opencode.ai/update/api/latest/desktop/opencode/",
           channel: "latest",
         },
         deb: { fpm: [metainfoFpm(appId), legacyDesktopEntryFpm] },

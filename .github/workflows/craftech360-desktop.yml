@@ -1,17 +1,27 @@
 name: Craftech360 desktop
 
 on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish verified installers to the company release
+        type: boolean
+        default: false
   push:
     branches: [craftech360-desktop]
 
 permissions:
   contents: write
 
+env:
+  OPENCODE_VERSION: "2.3.3"
+
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - name: Create release
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -94,8 +104,64 @@ jobs:
           EOF
           hdiutil create -volname "$name" -srcfolder "$staging" -fs HFS+ -format UDZO -ov "opencode-craftech360-mac-${{ matrix.arch }}.dmg"
       - name: Upload release assets
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload craftech360-v1 "opencode-craftech360-mac-${{ matrix.arch }}.zip" "opencode-craftech360-mac-${{ matrix.arch }}.dmg" \
             --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Upload Mac build for pilot testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: craftech360-mac-${{ matrix.arch }}
+          path: |
+            opencode-craftech360-mac-${{ matrix.arch }}.zip
+            opencode-craftech360-mac-${{ matrix.arch }}.dmg
+
+  windows:
+    needs: release
+    runs-on: windows-2025
+    env:
+      OPENCODE_CHANNEL: latest
+      OPENCODE_CRAFTECH360_BUILD: "1"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-flags: --os=win32 --cpu=x64
+      - name: Build Windows CLI
+        working-directory: packages/cli
+        env:
+          OPENCODE_TARGET: windows-x64-baseline
+        run: bun run build --skip-install --skip-web-ui
+      - name: Build Windows desktop
+        working-directory: packages/desktop
+        env:
+          OPENCODE_TARGET: windows-x64
+        run: bun run build
+      - name: Package Windows installer
+        working-directory: packages/desktop
+        env:
+          OPENCODE_TARGET: windows-x64
+        shell: pwsh
+        run: |
+          bun run pack
+          Copy-Item -Recurse ../../dist/desktop/app "$env:RUNNER_TEMP/opencode-company-app"
+          $env:OPENCODE_DESKTOP_APP = "$env:RUNNER_TEMP/opencode-company-app"
+          bun run pack
+      - name: Upload Windows update
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release upload craftech360-v1 "packages/desktop/dist/opencode-desktop-win-x64.exe" "packages/desktop/dist/latest.yml" "packages/desktop/dist/opencode-desktop-win-x64.exe.blockmap" --repo $env:GITHUB_REPOSITORY --clobber
+      - name: Upload Windows build for pilot testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: craftech360-windows-x64
+          path: |
+            packages/desktop/dist/opencode-desktop-win-x64.exe
+            packages/desktop/dist/latest.yml
+            packages/desktop/dist/opencode-desktop-win-x64.exe.blockmap

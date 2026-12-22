@@ -263,6 +263,8 @@ test.skipIf(process.platform === "win32")("port owner is unknown for a free port
 
 test("service filenames share release channels and identify preview channels", () => {
   expect(ServiceConfig.filename("latest")).toBe("service.json")
+  expect(ServiceConfig.filename("prod")).toBe(ServiceConfig.filename("latest"))
+  expect(ServiceConfig.defaultPort("prod")).toBe(ServiceConfig.defaultPort("latest"))
   expect(ServiceConfig.filename("dev")).toBe("service.json")
   expect(ServiceConfig.filename("beta")).toBe("service.json")
   expect(ServiceConfig.filename("next")).toBe("service.json")

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { $ } from "bun"
-import { exists } from "node:fs/promises"
+import { copyFile, exists, readFile, readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import { copyBuiltCliToResources, downloadCliToResources, getCurrentCli, resolveChannel } from "./utils"
 import { verifyBundles } from "./verify-bundles"
@@ -31,4 +31,19 @@ if (!built) await downloadCliToResources(channel === "beta" ? "beta" : undefined
 
 await $`bunx electron-vite build`
 
+if (process.platform === "win32") {
+  // Windows Git checkouts without symlink privileges contain the relative target as a text file.
+  const publicDir = path.resolve(dir, "../app/public")
+  const assets = path.resolve(dir, "../ui/src/assets")
+  for (const entry of await readdir(publicDir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    const source = path.join(publicDir, entry.name)
+    if ((await stat(source)).size > 256) continue
+    const link = (await readFile(source, "utf8")).trim()
+    if (!link.startsWith("../../ui/src/assets/")) continue
+    const target = path.resolve(publicDir, link)
+    if (!target.startsWith(assets + path.sep)) continue
+    await copyFile(target, path.join(dir, "out/renderer", entry.name))
+  }
+}
 await verifyBundles(path.join(dir, "out"))

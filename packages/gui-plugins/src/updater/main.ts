@@ -10,7 +10,8 @@ const setup: Plugin.MainSetup = async (ctx) => {
   const builtin = builtinMainContext(ctx)
   const build = ctx.app
   const lifecycle = builtin.lifecycle
-  const enabled = build.packaged && !process.env.OPENCODE_CRAFTECH360_BUILD
+  // The company Mac release is ad-hoc signed and delivered as a replacement DMG.
+  const enabled = build.packaged && (!process.env.OPENCODE_CRAFTECH360_BUILD || process.platform === "win32")
   // Holds no resources, so it needs no cleanup.
   const context = logContext(ctx.log.write)
   const runPromise = Effect.runPromiseWith(context)
